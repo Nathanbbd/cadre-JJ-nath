@@ -344,14 +344,9 @@ function buildDays(events) {
   }
   return { days: days };
 }
-function mockAgenda() {
-  var today = new Date(); today.setHours(0, 0, 0, 0);
-  function dp(o) { return dstr(new Date(today.getTime() + o * 86400000)); }
-  return buildDays([
-    { date: dp(0), time: "12:30", allday: false, min: 750, title: "Restaurant", who: "nous" },
-    { date: dp(6), time: "20:00", allday: false, min: 1200, title: "Concert BigFlo et Oli", who: "nous" }
-  ]);
-}
+/* pas de faux evenements : tant que l'agenda reel n'a pas repondu,
+   on n'affiche que la journee en cours (jamais de donnees bidon) */
+function mockAgenda() { return buildDays([]); }
 
 function renderWeather() {
   if (!WX) { el("wcCond").innerHTML = "Météo indisponible"; return; }
