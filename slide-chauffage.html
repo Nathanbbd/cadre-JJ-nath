@@ -30,7 +30,7 @@
   .md.act { background: var(--yellow); border-color: var(--yellow); color: #2e2b26; }
   #sub b { color: var(--ink); font-weight: 600; }
 
-  #rooms { position: absolute; left: 60px; right: 60px; top: 120px; bottom: 50px;
+  #rooms { position: absolute; left: 60px; right: 60px; top: 120px; bottom: 112px;
            display: -webkit-flex; display: flex; }
   .room { -webkit-flex: 1; flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 22px;
           display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column;
@@ -60,7 +60,17 @@
   .boost.dis { opacity: .35; }
   .bp { height: 58px; line-height: 54px; padding: 0 22px; margin: 0 6px; border-radius: 29px; border: 2px solid var(--heat);
         color: var(--heat); font-size: 22px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-  .winrow { display: -webkit-flex; display: flex; margin-top: 14px; min-height: 46px; }
+  .winrow { display: -webkit-flex; display: flex; margin-top: 10px; }
+  .winrow:empty { display: none; }
+  #airbar { position: absolute; left: 60px; right: 60px; bottom: 44px; height: 58px; display: -webkit-flex; display: flex;
+            -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center; }
+  .air { font-size: 22px; color: var(--muted); padding: 10px 22px; border-radius: 29px; border: 2px solid var(--line); background: var(--panel); cursor: pointer; white-space: nowrap; }
+  .air b { color: var(--ink); font-weight: 600; }
+  .air i { display: inline-block; width: 14px; height: 14px; border-radius: 7px; margin-right: 10px; position: relative; top: 1px; }
+  .pm { font-size: 20px; font-weight: 600; padding: 0 18px; height: 50px; line-height: 46px; margin: 0 5px; border-radius: 25px;
+        border: 2px solid var(--line); color: var(--ink); background: var(--panel); cursor: pointer; white-space: nowrap; }
+  .pm.act { background: var(--yellow); border-color: var(--yellow); color: #2e2b26; }
+  .pm.x { color: var(--muted); width: 50px; padding: 0; text-align: center; }
   .wb { font-size: 19px; font-weight: 600; padding: 0 16px; height: 44px; line-height: 40px; border-radius: 12px;
         border: 2px solid var(--line); color: var(--cool); cursor: pointer; white-space: nowrap; }
   .wb + .wb { margin-left: 8px; }
@@ -87,6 +97,7 @@
     <div id="sub"></div>
   </div>
   <div id="rooms"></div>
+  <div id="airbar"></div>
   <div id="foot">Thermomètres Tuya · radiateurs pilotés par le Worker « tuya appart ».<span id="lock">🔒 Code d’accès</span><span id="src" style="float:right"></span></div>
 
   <div id="setup"><div class="box">
@@ -101,8 +112,8 @@
 var WORKER = "https://tuya-appart.boisbourdinnathande.workers.dev";
 var REFRESH_S = 60;
 var ROOMS = [{ id: "salon", name: "Salon" }, { id: "chambre", name: "Chambre" }];   /* salon à gauche, chambre à droite */
-/* Vitesse de chauffe mesurée (min par °C) : plus lente au-delà de 20 °C (thermostat du radiateur à 7/8) */
-var RATE = { salon: 10, chambre: 11 }, HIGH = 20, HIGH_FACTOR = 1.7;
+/* Vitesse de chauffe mesurée (min par °C), sous / au-dessus de 20 °C (mesures fin novembre) */
+var RATE = { salon: [10, 14], chambre: [10, 11] }, HIGH = 20;
 var PROFILES = { maison: "À la maison", nuit: "Nuit", absent: "Absent", vacances: "Vacances" };
 var TOKEN_KEY = "cadre_chauffage_token";
 
@@ -153,7 +164,7 @@ function loadPublic(msg) {
 }
 
 /* ---------- estimations ---------- */
-function stepMin(id, lvl) { var r = RATE[id] || 12; return lvl >= HIGH ? Math.round(r * HIGH_FACTOR) : r; }
+function stepMin(id, lvl) { var r = RATE[id] || [12, 18]; return lvl >= HIGH ? r[1] : r[0]; }
 function etaText(s) {
   if (s.mode !== "auto" || s.boost || wo(s) || typeof s.setpoint !== "number" || s.temp == null || s.setpoint <= s.temp) return "";
   var m = 0; for (var l = Math.round(s.temp); l < s.setpoint; l++) m += stepMin(s.id, l);
@@ -185,6 +196,43 @@ function profLine(s) {
   return '<div class="prof"></div>';
 }
 
+/* ---------- purificateur : qualité de l'air + réglage (comme la ligne du bas de l'app) ---------- */
+var PUR = { off: "Éteint", auto: "Auto", sleep: "Veille", pet: "Animal", "1": "Vitesse 1", "2": "Vitesse 2", "3": "Vitesse 3", "4": "Vitesse 4" };
+var purPick = false;
+function purChoice(a) { return !a || !a.on ? "off" : a.mode === "manual" ? String(a.manual || a.speed || 1) : (a.mode || "auto"); }
+function airQ(a) {
+  if (!a || !a.on || a.paused || !a.at || Date.now() - a.at > 20 * 60000) return null;
+  var v = a.pm25, l = a.aq; if (v == null && l == null) return null;
+  var k = v != null ? (v <= 12 ? 0 : v <= 35 ? 1 : v <= 55 ? 2 : 3) : Math.min(3, Math.max(0, l - 1));
+  return [["excellent", "#3b82f6"], ["bon", "#22a06b"], ["moyen", "#e8a33d"], ["mauvais", "#d9534f"]][k];
+}
+function renderAir() {
+  var a = full && rooms.salon ? rooms.salon.air : null, box = el("airbar");
+  if (!a) { box.innerHTML = ""; return; }
+  var c = purChoice(a), fresh = a.at && Date.now() - a.at < 20 * 60000;
+  if (purPick) {
+    var keys = ["auto", "sleep", "pet", "1", "2", "3", "4", "off"], h = "";
+    for (var i = 0; i < keys.length; i++) h += '<div class="pm' + (c === keys[i] && !a.paused ? ' act' : '') + '" data-pur="' + keys[i] + '">' + (/^\d$/.test(keys[i]) ? keys[i] : PUR[keys[i]]) + '</div>';
+    box.innerHTML = '<span style="font-size:20px;color:var(--muted);margin-right:8px">Purificateur</span>' + h + '<div class="pm x" data-pur="close">×</div>';
+    return;
+  }
+  var q = airQ(a);
+  var state = !fresh ? "Purificateur injoignable" : a.paused ? "Purificateur éteint (fenêtre)" : c === "off" ? "Purificateur éteint"
+    : "Purificateur " + PUR[c] + (a.away ? " (personne)" : "");
+  box.innerHTML = '<div class="air" data-pur="open">' + (q ? '<i style="background:' + q[1] + '"></i>Air <b>' + q[0] + '</b> · ' : '<i style="background:var(--idle)"></i>') + state + '</div>';
+}
+el("airbar").onclick = function (e) {
+  try { parent.postMessage("cadre-stay", "*"); } catch (x) {}
+  var b = e.target; while (b && b !== this && !b.getAttribute("data-pur")) b = b.parentNode;
+  if (!b || b === this) return;
+  var v = b.getAttribute("data-pur");
+  if (v === "open") { purPick = true; renderAir(); return; }
+  purPick = false;
+  if (v === "close") { renderAir(); return; }
+  renderAir();
+  call("POST", "/purifier", { mode: v }, function () { load(); });
+};
+
 /* ---------- affichage ---------- */
 var C = 165, R = 116;   /* rayon réduit : l'arc ne remonte plus jusqu'au nom de la pièce */
 function ang(v) { return 135 + (Math.max(14, Math.min(26, v)) - 14) / 12 * 270; }
@@ -203,8 +251,10 @@ function statusOf(s) {
   if (s.mode === "eco") return ["Eco forcé", ""];
   if (s.mode === "auto" && s.setpoint == null && pres && pres.profile === "vacances" && pres.until)
     return [pres.returnAt && pres.until >= pres.returnAt ? "Hors-gel, relance auto avant " + dayShort(pres.returnAt) : "Hors-gel, relance " + dayShort(pres.until), "win"];
-  if (s.mode === "horsgel" || s.setpoint == null) return ["Chauffage coupé", "win"];
+  if (s.mode === "horsgel" || s.setpoint == null) return [s.profile === "vacances" ? "Vacances, hors-gel" : "Chauffage coupé", "win"];
   if (s.heating) return ["Chauffe pour " + s.setpoint + " °C" + etaText(s), "on"];
+  if (s.neighbor) return ["Fenêtre ouverte " + (s.neighbor.by === "chambre" ? "dans la chambre" : "dans le salon") + " : en pause", "win"];
+  if (s.profile === "absent" && !s.manual) return ["Vous êtes absents, au repos", ""];
   return ["Consigne tenue", ""];
 }
 
@@ -237,6 +287,7 @@ function render(note) {
       '</div>';
   }
   el("rooms").innerHTML = h;
+  renderAir();
 
   var mh = "";
   if (full && pres) {
