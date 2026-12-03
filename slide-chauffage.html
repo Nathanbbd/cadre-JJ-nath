@@ -183,7 +183,8 @@ var boostPick = {};
 function wo(s) { return !!(s.window || (s.contact && s.contact.open && s.windowCut !== false)); }
 function winRow(s) {
   // « C'est fermé » seulement pour une fenêtre devinée à la température : le capteur, lui, voit la fermeture tout seul
-  if (s.window && !(s.contact && s.contact.open)) return '<div class="winrow"><div class="wb" data-room="' + s.id + '" data-act="winclose">C’est fermé, reprendre</div></div>';
+  if (s.contact && s.contact.open) return '<div class="winrow"><div class="wb x" data-room="' + s.id + '" data-act="winclose">Déjà fermée ?</div></div>';   // capteur bloqué
+  if (s.window) return '<div class="winrow"><div class="wb" data-room="' + s.id + '" data-act="winclose">C’est fermé, reprendre</div></div>';
   return '<div class="winrow"></div>';
 }
 
