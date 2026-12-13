@@ -31,6 +31,9 @@
   #help h1 { font-size: 48px; font-weight: 600; margin: 0 0 18px; }
   #help p { font-size: 24px; color: #b3ab99; line-height: 1.5; margin: 0; }
   #help b { color: #f2b600; }
+  /* eco CPU : animations en pause quand la slide est hors ecran */
+  html.cachee *, html.cachee *:before, html.cachee *:after {
+    -webkit-animation-play-state: paused !important; animation-play-state: paused !important; }
 </style>
 </head>
 <body>
@@ -68,6 +71,7 @@ function srcOf(name) { return (/^https?:\/\//.test(name)) ? name : ("photos/" + 
 var errStreak = 0, photoTimer = null;
 function schedNext(ms) { if (photoTimer) clearTimeout(photoTimer); photoTimer = setTimeout(nextPhoto, ms); }
 function nextPhoto() {
+  if (window.CADRE_VISIBLE && !window.CADRE_VISIBLE()) { return; }  /* cachée : on arrête de décoder des images */
   if (!LIST.length) { schedNext(5000); return; }
   idx = (idx + 1) % LIST.length;
   var url = srcOf(LIST[idx]);
@@ -89,10 +93,14 @@ function nextPhoto() {
 }
 
 function clock() {
-  var d = new Date();
-  el("clock").innerHTML = pad(d.getHours()) + ":" + pad(d.getMinutes());
+  if (!(window.CADRE_VISIBLE && !window.CADRE_VISIBLE())) {
+    var d = new Date();
+    el("clock").innerHTML = pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
   setTimeout(clock, 60000 - (Date.now() % 60000) + 50);
 }
+/* reprise du défilement quand la slide revient à l'écran */
+window.onCadreVisible = function () { if (started) { errStreak = 0; nextPhoto(); } };
 
 function start(list) {
   if (list && list.length) LIST = list;    /* MAJ de la liste (URLs rafraîchies) */
@@ -130,6 +138,23 @@ window.onresize = fit; fit();
 clock();
 load();
 setInterval(load, RELOAD_MS);
+</script>
+<script>
+/* eco CPU : la slide se met en pause quand le shell signale qu'elle n'est pas a l'ecran */
+(function(){
+  var ID_PAGE="photos";
+  var VISIBLE=true, T=null, h=document.documentElement;
+  window.CADRE_VISIBLE=function(){return VISIBLE;};
+  window.addEventListener("message",function(e){
+    if(!e.data||e.data.type!=="actif")return;
+    var vis=e.data.value===ID_PAGE;
+    if(vis===VISIBLE&&!(vis&&T))return;
+    VISIBLE=vis; if(T){clearTimeout(T);T=null;}
+    if(!vis){ T=setTimeout(function(){ if(!VISIBLE) h.className+=" cachee"; },700); return; }
+    h.className=h.className.replace(/\s*\bcachee\b/g,"");
+    if(typeof window.onCadreVisible==="function") setTimeout(function(){ if(VISIBLE) window.onCadreVisible(); },700);
+  });
+})();
 </script>
 </body>
 </html>

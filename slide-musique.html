@@ -49,6 +49,9 @@
   #vknob { position:absolute; top:50%; left:0; width:22px; height:22px; border-radius:11px; background:var(--accent); -webkit-transform:translate(-50%,-50%); transform:translate(-50%,-50%); box-shadow:0 2px 6px rgba(0,0,0,0.25); }
   #vval { font-size:26px; font-weight:600; width:58px; text-align:right; -webkit-flex:none; flex:none; margin-left:8px; }
   img#probe { display:none; }
+  /* eco CPU : animations en pause quand la slide est hors ecran */
+  html.cachee *, html.cachee *:before, html.cachee *:after {
+    -webkit-animation-play-state: paused !important; animation-play-state: paused !important; }
 </style>
 </head>
 <body>
@@ -184,6 +187,23 @@ setPlay(false);
 load();
 setInterval(load, POLL_MS);
 setInterval(tickProgress, 1000);
+</script>
+<script>
+/* eco CPU : la slide se met en pause quand le shell signale qu'elle n'est pas a l'ecran */
+(function(){
+  var ID_PAGE="musique";
+  var VISIBLE=true, T=null, h=document.documentElement;
+  window.CADRE_VISIBLE=function(){return VISIBLE;};
+  window.addEventListener("message",function(e){
+    if(!e.data||e.data.type!=="actif")return;
+    var vis=e.data.value===ID_PAGE;
+    if(vis===VISIBLE&&!(vis&&T))return;
+    VISIBLE=vis; if(T){clearTimeout(T);T=null;}
+    if(!vis){ T=setTimeout(function(){ if(!VISIBLE) h.className+=" cachee"; },700); return; }
+    h.className=h.className.replace(/\s*\bcachee\b/g,"");
+    if(typeof window.onCadreVisible==="function") setTimeout(function(){ if(VISIBLE) window.onCadreVisible(); },700);
+  });
+})();
 </script>
 </body>
 </html>

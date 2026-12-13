@@ -114,6 +114,9 @@
   .tcArr { font-size: 38px; font-weight: 800; line-height: 1; }
   .tcDep { font-size: 15px; color: var(--muted); margin-top: 4px; }
   .tcWarn { color: var(--soon); font-weight: 700; }
+  /* eco CPU : animations en pause quand la slide est hors ecran */
+  html.cachee *, html.cachee *:before, html.cachee *:after {
+    -webkit-animation-play-state: paused !important; animation-play-state: paused !important; }
 </style>
 </head>
 <body>
@@ -228,6 +231,7 @@ var pErr = 0, pTimer = null;
 var photoFrozen = false;
 function pSched(ms) { if (pTimer) clearTimeout(pTimer); if (!photoFrozen) pTimer = setTimeout(nextPhoto, ms); }
 function nextPhoto() {
+  if (window.CADRE_VISIBLE && !window.CADRE_VISIBLE()) return;  /* cachée : pas de décodage image */
   if (photoFrozen) return;
   if (!PLIST.length) { pSched(5000); return; }
   pidx = (pidx + 1) % PLIST.length;
@@ -518,6 +522,25 @@ setInterval(loadTrajets, 60000);
 setInterval(loadAll, REFRESH_MIN * 60000);
 setInterval(loadPhotos, 1200000);   /* re-charge la liste photos toutes les 20 min (URLs iCloud expirent) */
 setInterval(loadMeal, 300000);      /* repas du jour toutes les 5 min */
+/* reprise quand la slide revient à l'écran : relance photo + rafraîchit les données */
+window.onCadreVisible = function () { if (!photoFrozen) nextPhoto(); loadAll(); };
+</script>
+<script>
+/* eco CPU : la slide se met en pause quand le shell signale qu'elle n'est pas a l'ecran */
+(function(){
+  var ID_PAGE="aujourdhui";
+  var VISIBLE=true, T=null, h=document.documentElement;
+  window.CADRE_VISIBLE=function(){return VISIBLE;};
+  window.addEventListener("message",function(e){
+    if(!e.data||e.data.type!=="actif")return;
+    var vis=e.data.value===ID_PAGE;
+    if(vis===VISIBLE&&!(vis&&T))return;
+    VISIBLE=vis; if(T){clearTimeout(T);T=null;}
+    if(!vis){ T=setTimeout(function(){ if(!VISIBLE) h.className+=" cachee"; },700); return; }
+    h.className=h.className.replace(/\s*\bcachee\b/g,"");
+    if(typeof window.onCadreVisible==="function") setTimeout(function(){ if(VISIBLE) window.onCadreVisible(); },700);
+  });
+})();
 </script>
 </body>
 </html>
