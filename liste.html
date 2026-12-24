@@ -26,7 +26,7 @@
 
   /* segmented Courses / Tâches */
   .seg { display:flex; background:var(--line); border-radius:12px; padding:3px; }
-  .seg button { flex:1; border:0; background:transparent; font:inherit; font-size:16px; font-weight:600;
+  .seg button { flex:1 1 auto; border:0; background:transparent; font:inherit; font-size:16px; font-weight:600;
     color:var(--muted); padding:9px 0; border-radius:9px; cursor:pointer; }
   .seg button.on { background:var(--card); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.12); }
   .seg .n { font-size:13px; color:var(--faint); font-weight:700; margin-left:5px; }
@@ -93,17 +93,38 @@
     font:inherit; font-size:18px; font-weight:700; padding:16px 0; cursor:pointer; }
   .sendbtn:active { opacity:.85; }
   .sendbtn:disabled { background:var(--line); color:var(--faint); }
+
+  /* calcul des prix */
+  .prow { padding:12px 8px 13px 14px; border-top:1px solid var(--line); }
+  .prow:first-child { border-top:0; }
+  .pl { display:flex; align-items:center; }
+  .pl input { font:inherit; color:var(--ink); border:0; outline:none; min-width:0; -webkit-user-select:auto; user-select:auto; }
+  .pname { flex:1; font-size:19px !important; background:transparent; padding:2px 0; }
+  .pnum { background:var(--accentsoft) !important; border-radius:9px; font-size:17px !important; padding:8px 4px; text-align:center; }
+  .pprice { width:70px; } .pqty { width:46px; }
+  .pu { color:var(--muted); font-size:16px; margin:0 8px 0 5px; }
+  .pb { width:34px; height:36px; flex:none; border:0; background:transparent; color:var(--accent); font-size:25px; line-height:1; padding:0; cursor:pointer; }
+  .psum { flex:1; text-align:right; font-size:18px; font-weight:700; padding-right:8px; white-space:nowrap; }
+  .ptotal { display:flex; justify-content:space-between; align-items:baseline; max-width:560px; margin:0 auto; padding:0 2px 10px; }
+  .ptotal span { color:var(--muted); font-size:16px; } .ptotal b { font-size:28px; letter-spacing:-.5px; }
+  #prixbar .in { background:none; }
+  #prixbar .in input { flex:none; }
+  #prixbar #pn { flex:1; min-width:0; background:var(--accentsoft); border-radius:9px; padding:9px 10px; font-size:17px; }
+  #prixbar .pnum { margin-left:7px; padding:9px 4px; }
+  #prixbar .plus { border:0; padding:0; width:38px; height:38px; line-height:36px; margin:0 0 0 9px; cursor:pointer; }
+  .wrap.prix { padding-bottom:calc(170px + env(safe-area-inset-bottom)); }
 </style>
 </head>
 <body>
 <div id="sync"></div>
-<div class="wrap">
+<div class="wrap" id="wrap">
   <header>
     <h1>Nos listes</h1>
     <div class="seg">
       <button id="segC" class="on" onclick="setTab('courses')">Courses<span class="n" id="nC"></span></button>
       <button id="segT" onclick="setTab('taches')">Tâches<span class="n" id="nT"></span></button>
       <button id="segM" onclick="setTab('menu')">Menu</button>
+      <button id="segP" onclick="setTab('prix')">Prix</button>
     </div>
   </header>
 
@@ -116,6 +137,16 @@
     <div class="plus">+</div>
     <input id="add" type="text" enterkeyhint="done" autocapitalize="sentences" autocomplete="off"
            placeholder="Ajouter un article…">
+  </div>
+</div>
+
+<div class="addbar hidden" id="prixbar">
+  <div class="ptotal"><span id="pcount"></span><b id="ptot"></b></div>
+  <div class="in">
+    <input id="pn" type="text" placeholder="Article" aria-label="Article" enterkeyhint="next" autocapitalize="sentences" autocomplete="off">
+    <input id="pp" class="pnum pprice" type="text" inputmode="decimal" placeholder="Prix €" aria-label="Prix unitaire" autocomplete="off">
+    <input id="pq" class="pnum pqty" type="text" inputmode="decimal" placeholder="Nb" aria-label="Nombre" autocomplete="off">
+    <button class="plus" aria-label="Ajouter" onclick="prixAdd()">+</button>
   </div>
 </div>
 
@@ -133,26 +164,47 @@ function api(path, cb){
   var url = WORKER + path + (path.indexOf("?")<0?"?":"&") + "t_=" + Date.now();
   var x = new XMLHttpRequest(); x.open("GET", url); x.timeout = 15000;
   x.onload = function(){
-    try { var j = JSON.parse(x.responseText); if (j && j.courses){ DATA = j; if (!typing) render(); } } catch(e){}
+    try { var j = JSON.parse(x.responseText); if (j && j.courses){ DATA = j; offline = false; saveCache(j); el("sync").textContent = ""; if (!typing && tab !== "prix") render(); } } catch(e){}
     if (cb) cb();
   };
-  x.onerror = x.ontimeout = function(){ setSync("hors ligne"); };
+  x.onerror = x.ontimeout = function(){
+    offline = true; showOffline();
+    if (path !== "/"){            /* action non enregistrée : on réaffiche le dernier état connu */
+      busy = false; readCache(); if (!typing) render();
+      alert("Pas de réseau : la modification n'a pas été enregistrée.");
+    }
+  };
   x.send();
 }
 
-function load(){ if (!busy) api("/"); }
-function setTab(t){ tab = t; el("segC").className = t==="courses"?"on":""; el("segT").className = t==="taches"?"on":""; el("segM").className = t==="menu"?"on":""; render(); }
+/* dernière version reçue, gardée sur le téléphone pour la lire hors ligne */
+var offline = false, cacheAt = 0;
+function saveCache(j){ cacheAt = Date.now(); try { localStorage.setItem("listes_cache", JSON.stringify({ at:cacheAt, data:j })); } catch(e){} }
+function readCache(){
+  try { var c = JSON.parse(localStorage.getItem("listes_cache")); if (c && c.data && c.data.courses){ DATA = c.data; cacheAt = c.at; } } catch(e){}
+}
+function showOffline(){
+  var d = new Date(cacheAt), p = function(n){ return (n<10?"0":"")+n; };
+  el("sync").textContent = "Hors ligne" + (cacheAt ? " · listes du "+p(d.getDate())+"/"+p(d.getMonth()+1)+" à "+p(d.getHours())+":"+p(d.getMinutes()) : "");
+}
 
-function setSync(s){ el("sync").textContent = s || ""; if (s) setTimeout(function(){ if(el("sync").textContent===s) el("sync").textContent=""; }, 1500); }
+function load(){ if (!busy) api("/"); }
+function setTab(t){ tab = t; el("segC").className = t==="courses"?"on":""; el("segT").className = t==="taches"?"on":""; el("segM").className = t==="menu"?"on":""; el("segP").className = t==="prix"?"on":""; render(); }
+
+function setSync(s){ el("sync").textContent = s || ""; if (s) setTimeout(function(){ if(el("sync").textContent===s){ el("sync").textContent=""; if (offline) showOffline(); } }, 1500); }
 
 function items(){ return tab==="taches" ? DATA.taches : DATA.courses; }
 
 function render(){
   el("nC").textContent = DATA.courses.filter(function(x){return !x.done;}).length || "";
   el("nT").textContent = DATA.taches.filter(function(x){return !x.done;}).length || "";
-  var isMenu = (tab === "menu");
-  el("addbar").className = isMenu ? "addbar hidden" : "addbar";
+  var isMenu = (tab === "menu"), isPrix = (tab === "prix");
+  el("prixbar").className = isPrix ? "addbar" : "addbar hidden";
+  el("wrap").className = isPrix ? "wrap prix" : "wrap";
+  el("clearBtn").textContent = isPrix ? "Tout effacer" : "Effacer les articles cochés";
+  el("addbar").className = (isMenu || isPrix) ? "addbar hidden" : "addbar";
   if (isMenu) { renderMenu(); return; }
+  if (isPrix) { renderPrix(); return; }
   var L = items().slice().sort(function(a,b){ return (a.done?1:0)-(b.done?1:0); });
   if (!L.length){ el("list").innerHTML = '<div class="empty">Rien pour l\'instant.</div>'; el("clearBtn").className="hidden"; return; }
   var anyDone = L.some(function(x){return x.done;});
@@ -259,6 +311,59 @@ function menuDel(k,id){
   render(); busy=true; api("/menuDel?day="+k+"&id="+id, function(){ busy=false; });
 }
 
+/* ---------- prix : article, prix unitaire, nombre, total (gardé sur ce téléphone) ---------- */
+var PRIX = [];
+try { PRIX = JSON.parse(localStorage.getItem("listes_prix")) || []; } catch(e){}
+function savePrix(){ try { localStorage.setItem("listes_prix", JSON.stringify(PRIX)); } catch(e){ alert("Impossible d'enregistrer sur ce téléphone."); } }
+function num(v){ v = String(v).replace(/[\s€]/g,"").replace(",","."); return /^(\d+\.?\d*|\.\d+)$/.test(v) ? parseFloat(v) : null; }
+function fr(n){ return String(n).replace(".",","); }
+function euro(c){ return (c/100).toFixed(2).replace(".",",").replace(/\B(?=(\d{3})+,)/g,"\u202f") + "\u00a0€"; }
+function cents(x){ return x.p === null ? 0 : Math.round(+(x.p*x.q*100).toFixed(4)); }
+function prixTotal(){
+  var c = 0; PRIX.forEach(function(x){ c += cents(x); });
+  el("ptot").textContent = euro(c);
+  el("pcount").textContent = "Total" + (PRIX.length ? " · "+PRIX.length+" article"+(PRIX.length>1?"s":"") : "");
+}
+function renderPrix(){
+  var h = "", ev = 'onfocus="typing=true" onkeydown="if(event.keyCode===13){this.blur();}" autocomplete="off"';
+  PRIX.forEach(function(x, i){
+    h += '<div class="prow"><div class="pl">'
+       + '<input class="pname" aria-label="Article" value="'+escAttr(x.n)+'" '+ev+' onblur="prixSet('+i+',\'n\',this)">'
+       + '<button class="del" aria-label="Supprimer" onclick="prixDel('+i+')">&times;</button></div>'
+       + '<div class="pl" style="margin-top:7px">'
+       + '<input class="pnum pprice" aria-label="Prix unitaire" inputmode="decimal" placeholder="Prix" value="'+(x.p===null?"":x.p.toFixed(2).replace(".",","))+'" '+ev+' onblur="prixSet('+i+',\'p\',this)"><span class="pu">€ ×</span>'
+       + '<button class="pb" aria-label="Moins" onclick="prixStep('+i+',-1)">−</button>'
+       + '<input class="pnum pqty" id="pq_'+i+'" aria-label="Nombre" inputmode="decimal" value="'+fr(x.q)+'" '+ev+' onblur="prixSet('+i+',\'q\',this)">'
+       + '<button class="pb" aria-label="Plus" onclick="prixStep('+i+',1)">+</button>'
+       + '<div class="psum" id="ps_'+i+'">'+(x.p===null?"—":euro(cents(x)))+'</div></div></div>';
+  });
+  el("list").innerHTML = h || '<div class="empty">Ajoute un article, son prix et le nombre.</div>';
+  el("clearBtn").className = PRIX.length ? "" : "hidden";
+  prixTotal();
+}
+/* met à jour la ligne sans tout redessiner, pour garder le clavier ouvert */
+function prixRefresh(i){ var x = PRIX[i]; el("pq_"+i).value = fr(x.q); el("ps_"+i).textContent = x.p===null ? "—" : euro(cents(x)); prixTotal(); savePrix(); }
+function prixSet(i, k, inp){
+  typing = false; var x = PRIX[i]; if (!x) return;
+  if (k === "n"){ x.n = inp.value.trim() || x.n; inp.value = x.n; }
+  else if (k === "p"){ var p = num(inp.value); if (p !== null) x.p = Math.round(p*100)/100; else if (!inp.value.trim()) x.p = null; inp.value = x.p===null ? "" : x.p.toFixed(2).replace(".",","); }
+  else { var q = num(inp.value); if (q) x.q = q; }
+  prixRefresh(i);
+}
+function prixStep(i, d){ var x = PRIX[i], q = Math.round((x.q+d)*1000)/1000; if (q > 0){ x.q = q; prixRefresh(i); } }
+function prixDel(i){ PRIX.splice(i,1); savePrix(); renderPrix(); }
+function prixAdd(){
+  var n = el("pn").value.trim(), ps = el("pp").value.trim(), qs = el("pq").value.trim(), p = num(ps), q = num(qs);
+  if (!n){ el("pn").focus(); return; }
+  if (ps && p === null){ el("pp").focus(); el("pp").select(); return; }
+  if (qs && !q){ el("pq").focus(); el("pq").select(); return; }
+  PRIX.push({ n:n, p:p===null?null:Math.round(p*100)/100, q:q||1 }); savePrix(); renderPrix();
+  el("pn").value = el("pp").value = el("pq").value = ""; el("pn").focus();
+  window.scrollTo(0, document.body.scrollHeight);
+}
+el("pn").addEventListener("keydown", function(e){ if (e.keyCode===13){ e.preventDefault(); el("pp").focus(); } });
+["pp","pq"].forEach(function(id){ el(id).addEventListener("keydown", function(e){ if (e.keyCode===13){ e.preventDefault(); prixAdd(); } }); });
+
 /* actions optimistes : on met à jour l'écran tout de suite, puis on confirme au serveur */
 function toggle(id){
   [DATA.courses,DATA.taches].forEach(function(Lx){ Lx.forEach(function(it){ if(it.id===id) it.done=!it.done; }); });
@@ -269,6 +374,7 @@ function del(id){
   render(); busy=true; api("/del?id="+id, function(){ busy=false; });
 }
 function clearDone(){
+  if (tab === "prix"){ if (confirm("Effacer tous les articles et leurs prix ?")){ PRIX = []; savePrix(); render(); } return; }
   DATA[tab]=DATA[tab].filter(function(x){return !x.done;}); render();
   busy=true; api("/clearDone?list="+tab, function(){ busy=false; });
 }
@@ -284,6 +390,8 @@ el("add").addEventListener("keydown", function(e){
   if (e.key==="Enter" || e.keyCode===13){ add(el("add").value); el("add").value=""; e.preventDefault(); }
 });
 
+readCache(); render();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("liste-sw.js", { scope:"./liste.html" }).catch(function(){});
 load();
 setInterval(function(){ if(!typing && !busy) api("/"); }, 8000);
 </script>
